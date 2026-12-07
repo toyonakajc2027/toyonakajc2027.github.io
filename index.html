@@ -160,15 +160,15 @@
   'use strict';
 
   // ── 置き場所。出欠アプリと同じオリジン(toyonakajc2027.github.io)なので端末の記憶を共有できる
-  var APP = '/shukketsu2026/';   // 260929 リポジトリ名 shukketsu → shukketsu2026。2027年度版は /shukketsu2027/
-  var NENKAN = '/shukketsu2026/nenkan/';
+  var APP = '/shukketsu2027/';   // 261207 2027年度版へ切り替え（本人指示）。2026年度版は /shukketsu2026/ に残っている
+  var NENKAN = '/shukketsu2026/nenkan/';   // 年間予定のページは置き場所がここのまま（中身は2026年9月〜2027年）
   var NENKAN_DATA = NENKAN + 'events.json';
-  var API_URL = 'https://script.google.com/macros/s/AKfycbx7TLx7kJlXOzXhgfDRT3kZtinihWaK79-L6QCMigKtzlKGPwQFfdHEZ1Hx3DycKKsmFg/exec';
+  var API_URL = 'https://script.google.com/macros/s/AKfycbyWyLKfWBhxt1LPIXHYwSJ6k2CsQ3ft89sA8H0tWZJk642oFEVdBh6VZT7Fyz5ZIuQc/exec';
   var MOCK = window.HOME_MOCK || null;
   if (MOCK && MOCK.paths) { APP = MOCK.paths.app; NENKAN = MOCK.paths.nenkan; NENKAN_DATA = MOCK.paths.data; }
 
   // ── 端末の記憶(出欠アプリが保存したもの。ここでは読むだけ、消さない)
-  var K_PASS = 'tjc.pass', K_ME = 'tjc.me', K_ROLE = 'tjc.role', K_CACHE = 'tjc.home.cache';
+  var K_PASS = 'tjc27.pass', K_ME = 'tjc27.me', K_ROLE = 'tjc27.role', K_CACHE = 'tjc27.home.cache';   // 2027年度版アプリの記憶を読む（合言葉か、専用リンクの鍵）
   var store = {
     get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -204,7 +204,7 @@
   }
   function drawWho() {
     var name = S.me ? S.me.replace(/ /g, '') : '';
-    document.getElementById('who').innerHTML = name ? '<b>' + esc(name) + '</b>' + (S.pass ? '<a href="' + appUrl({ p: S.me }) + '">出席記録</a>' : '') : '';
+    document.getElementById('who').innerHTML = name ? '<b>' + esc(name) + '</b>' + (S.pass && S.boot && S.boot.record ? '<a href="' + appUrl({ p: S.me }) + '">出席記録</a>' : '') : '';
   }
 
   function drawApps() {
@@ -212,10 +212,10 @@
     var h = '';
     h += '<a class="row" href="' + appUrl({}) + '"><div class="main"><div class="t">出欠</div><div class="c wrap">例会や行事に出るか答える。締切と、まだ答えていない人が見える</div></div><div class="chev"></div></a>';
     h += '<a class="row" href="' + NENKAN + '"><div class="main"><div class="t">年間予定</div><div class="c wrap">2027年の理事会・委員会・例会・大会。月ごとと一覧で見る</div></div><div class="chev"></div></a>';
-    if (S.pass && S.me) h += '<a class="row" href="' + appUrl({ p: S.me }) + '"><div class="main"><div class="t">出席記録</div><div class="c wrap">' + esc(name) + ' さんのこれまでの出席率と回答の履歴</div></div><div class="chev"></div></a>';
+    if (S.pass && S.me && S.boot && S.boot.record) h += '<a class="row" href="' + appUrl({ p: S.me }) + '"><div class="main"><div class="t">出席記録</div><div class="c wrap">' + esc(name) + ' さんのこれまでの出席率と回答の履歴</div></div><div class="chev"></div></a>';
     if (S.pass && S.boot) {   // サーバーで確認できた役割で出し分け(出欠アプリの下部リンクと同じ)
       var admin = S.boot.role === 'admin';
-      h += '<a class="row" href="' + appUrl({ admin: '1' }) + '"><div class="main"><div class="t">' + (admin ? '役員メニュー' : '予定の登録・リマインド') + '</div><div class="c wrap">' + (admin ? '予定の登録、締切、リマインド、集計、名簿' : '予定を登録する。未回答の人にLINEで知らせる') + '</div></div><div class="chev"></div></a>';
+      h += '<a class="row" href="' + appUrl({ admin: '1' }) + '"><div class="main"><div class="t">' + (admin ? '運営メニュー' : '予定の登録・リマインド') + '</div><div class="c wrap">' + (admin ? '予定の登録、締切、リマインド、集計、名簿' : '予定を登録する。未回答の人にLINEで知らせる') + '</div></div><div class="chev"></div></a>';
     }
     document.getElementById('apps').innerHTML = h;
   }
@@ -340,13 +340,15 @@
     if (cached && cached.me === S.me && !force) { cached.today = deviceToday(); S.boot = cached; drawNow(cached); } else if (!S.retried) drawNowSkeleton();
     call('getBootstrap', S.pass, S.me).then(function (b) {
       if (!b || !b.ok) { drawPassChanged(); return; }   // 合言葉が変わった等。アプリ側で入れ直してもらう
+      b.role = (b.caps && b.caps.summary) ? 'admin' : 'member';   // 2027年度版は階層(caps)で返す。集計を見られる階層＝運営メニュー
       S.role = b.role;
       if (S.me !== (b.me || '')) { S.me = b.me || ''; drawWho(); }   // 名簿から消えた名前は表示しない(端末の記憶は出欠アプリ側が整理する)
-      var slim = { ok: true, me: b.me, today: b.today, role: b.role, savedAt: Date.now(),
-        events: (b.events || []).filter(function (e) { return e.date && e.date >= b.today; }).slice(0, 8),
+      var slim = { ok: true, me: b.me, today: b.today, role: b.role, record: !!(b.caps && b.caps.record), savedAt: Date.now(),
+        events: (b.events || []).filter(function (e) { return e.date && e.date >= b.today && e.forMe !== false; }).slice(0, 8),   // 自分が対象の予定だけ
         undated: (b.events || []).filter(function (e) { return !e.date; }).length };
       store.set(K_CACHE, JSON.stringify(slim));
       S.boot = slim;
+      drawWho();
       drawNow(slim);
       drawApps();
     }).catch(function (err) {
